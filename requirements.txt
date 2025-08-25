@@ -1,0 +1,5 @@
+aiosqlite
+fastapi
+uvicorn
+pydantic
+pyroute2
