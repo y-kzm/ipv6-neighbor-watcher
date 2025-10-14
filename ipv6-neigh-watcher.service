@@ -1,0 +1,32 @@
+[Unit]
+Description=IPv6 Neighbor Watcher (Python)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/home/yokoo/apps/ipv6-neigh-watcher/.venv/bin/python3 /home/yokoo/apps/ipv6-neigh-watcher/main.py \
+  --db ./neighbors.sqlite \
+  --interval 10 \
+  --ping-interval 30 \
+  --host 0.0.0.0 \
+  --port 8001 \
+  --if br2022
+WorkingDirectory=/home/yokoo/apps/ipv6-neigh-watcher
+User=yokoo
+Group=yokoo
+Restart=always
+RestartSec=3
+
+StandardOutput=journal
+StandardError=journal
+
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+#ProtectHome=true
+CapabilityBoundingSet=CAP_NET_RAW
+AmbientCapabilities=CAP_NET_RAW
+
+[Install]
+WantedBy=multi-user.target
