@@ -5,14 +5,14 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-ExecStart=/home/yokoo/apps/ipv6-neigh-watcher/.venv/bin/python3 /home/yokoo/apps/ipv6-neigh-watcher/main.py \
+ExecStart=/home/yokoo/workspace/ipv6-neigh-watcher/.venv/bin/python3 /home/yokoo/workspace/ipv6-neigh-watcher/main.py \
   --db ./neighbors.sqlite \
   --interval 10 \
   --ping-interval 30 \
   --host 0.0.0.0 \
   --port 8001 \
-  --if br2022
-WorkingDirectory=/home/yokoo/apps/ipv6-neigh-watcher
+  --if enx04ab18fadf5e
+WorkingDirectory=/home/yokoo/workspace/ipv6-neigh-watcher
 User=yokoo
 Group=yokoo
 Restart=always

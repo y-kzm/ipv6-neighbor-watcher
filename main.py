@@ -20,6 +20,8 @@ from pydantic import BaseModel
 from pyroute2 import IPRoute
 from contextlib import asynccontextmanager
 
+JST = dt.timezone(dt.timedelta(hours=9))
+
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS neighbors (
     ip TEXT PRIMARY KEY,
@@ -86,15 +88,26 @@ class NeighborCollector:
 
     async def stop(self):
         self._stop.set()
-
+    
     async def collect_once(self):
-        now = dt.datetime.utcnow().isoformat() + "Z"
+        now = dt.datetime.now(JST).isoformat()
+        marker = now
         rows = await asyncio.to_thread(self._dump_neighbors_sync)
+        
         async with aiosqlite.connect(self.db_path) as db:
-            await db.execute("BEGIN")
-            for n in rows:
-                await db.execute(
-                    """
+            await db.execute("PRAGMA foreign_keys=ON")
+            try:
+                await db.execute("BEGIN")
+
+                # 初回収集
+                cur = await db.execute(
+                    "SELECT value FROM meta WHERE key='last_collect' LIMIT 1"
+                )
+                prev = await cur.fetchone()
+                first_run = (prev is None)
+
+                # updated_atを更新
+                upsert_sql = """
                     INSERT INTO neighbors (ip, lladdr, ifindex, ifname, state, is_router, updated_at)
                     VALUES (?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(ip) DO UPDATE SET
@@ -104,15 +117,58 @@ class NeighborCollector:
                         state=excluded.state,
                         is_router=excluded.is_router,
                         updated_at=excluded.updated_at
+                """
+                if rows:
+                    await db.executemany(
+                        upsert_sql,
+                        [(n.ip, n.lladdr, n.ifindex, n.ifname, n.state, n.is_router, marker) for n in rows],
+                    )
+
+                # 2回目以降の収集の場合には差分を削除
+                if (not first_run) and rows:
+                    # updated_at が今回の marker でない場合にそのエントリは存在しない
+                    await db.execute(
+                        "DELETE FROM neighbors WHERE updated_at IS NULL OR updated_at <> ?",
+                        (marker,),
+                    )
+
+                # メタ更新
+                await db.execute(
+                    """
+                    INSERT INTO meta(key, value) VALUES('last_collect', ?)
+                    ON CONFLICT(key) DO UPDATE SET value=excluded.value
                     """,
-                    (n.ip, n.lladdr, n.ifindex, n.ifname, n.state, n.is_router, now),
+                    (marker,),
                 )
-            await db.execute(
-                "INSERT INTO meta(key, value) VALUES('last_collect', ?)\n"
-                "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-                (now,),
-            )
-            await db.commit()
+
+                await db.commit()
+            except Exception:
+                await db.execute("ROLLBACK")
+                raise
+        
+        #async with aiosqlite.connect(self.db_path) as db:
+        #    await db.execute("BEGIN")
+        #    for n in rows:
+        #        await db.execute(
+        #            """
+        #            INSERT INTO neighbors (ip, lladdr, ifindex, ifname, state, is_router, updated_at)
+        #            VALUES (?, ?, ?, ?, ?, ?, ?)
+        #            ON CONFLICT(ip) DO UPDATE SET
+        #                lladdr=excluded.lladdr,
+        #                ifindex=excluded.ifindex,
+        #                ifname=excluded.ifname,
+        #                state=excluded.state,
+        #                is_router=excluded.is_router,
+        #                updated_at=excluded.updated_at
+        #            """,
+        #            (n.ip, n.lladdr, n.ifindex, n.ifname, n.state, n.is_router, now),
+        #        )
+        #    await db.execute(
+        #        "INSERT INTO meta(key, value) VALUES('last_collect', ?)\n"
+        #        "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+        #        (now,),
+        #    )
+        #    await db.commit()
 
     def _dump_neighbors_sync(self) -> List[Neighbor]:
         rows: List[Neighbor] = []
@@ -145,7 +201,7 @@ class NeighborCollector:
                         ifname=ifname,
                         state=state,
                         is_router=is_router,
-                        updated_at=dt.datetime.utcnow().isoformat() + "Z",
+                        updated_at=dt.datetime.now(JST).isoformat(),
                     )
                 )
         return rows
@@ -180,18 +236,18 @@ class MulticastPinger:
                 ifname = attrs.get('IFLA_IFNAME')
                 operstate = attrs.get('IFLA_OPERSTATE', 'UNKNOWN')
                 if not ifname or operstate not in ('UP', 'UNKNOWN'):
-                    #print(f"[discover] skip if={ifname} operstate={operstate}", flush=True)
+                    print(f"[discover] skip if={ifname} operstate={operstate}", flush=True)
                     continue
                 if self.if_filter and ifname != self.if_filter:
-                    #print(f"[discover] skip by filter if={ifname} (need {self.if_filter})", flush=True)
+                    print(f"[discover] skip by filter if={ifname} (need {self.if_filter})", flush=True)
                     continue
-                #addrs = ipr.get_addr(label=ifname, family=socket.AF_INET6)
+                addrs = ipr.get_addr(label=ifname, family=socket.AF_INET6)
                 ifindex = link.get('index')
                 addrs = ipr.get_addr(index=ifindex, family=socket.AF_INET6)
                 if not addrs:
-                    #print(f"[discover] skip if={ifname} no IPv6 addr", flush=True)
+                    print(f"[discover] skip if={ifname} no IPv6 addr", flush=True)
                     continue
-                #print(f"[discover] OK if={ifname}", flush=True)
+                print(f"[discover] OK if={ifname}", flush=True)
                 ifnames.append(ifname)
         return ifnames
 
@@ -203,7 +259,7 @@ class MulticastPinger:
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
             )
-            #out, err = await asyncio.wait_for(proc.communicate(), timeout=7)
+            out, err = await asyncio.wait_for(proc.communicate(), timeout=7)
             _, err = await asyncio.wait_for(proc.communicate(), timeout=7)
             if proc.returncode == 0:
                 print(f"[pinger] OK if={ifname}", flush=True)
