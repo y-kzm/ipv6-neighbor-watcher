@@ -1,0 +1,21 @@
+[Unit]
+Description=IPv6 Neighbor Watcher
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+# To change options, run: systemctl edit ipv6-neighbor-watcher
+ExecStart=/opt/ipv6-neighbor-watcher/bin/ipv6-neighbor-watcher
+Restart=always
+RestartSec=3
+
+DynamicUser=true
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+CapabilityBoundingSet=CAP_NET_RAW
+AmbientCapabilities=CAP_NET_RAW
+
+[Install]
+WantedBy=multi-user.target
