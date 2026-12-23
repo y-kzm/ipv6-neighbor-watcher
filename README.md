@@ -1,61 +1,112 @@
 # IPv6 Neighbor Watcher
 
-IPv6 ネイバーキャッシュを監視・収集し、FastAPI で REST API として公開するツールです。  
-さらに ff02::1 へのマルチキャスト ping を投げて近隣ノードを活性化させることもできます。
+[日本語](README.ja.md)
 
-## Features
+See which IPv6 nodes are on your link, over HTTP.
 
-- ネイバーキャッシュを SQLite に定期収集
-- FastAPI による REST API 提供
-  - `/neighbors` : ネイバー一覧
-  - `/neighbors/{ip}` : 特定ノード情報
-  - `/stats` : 統計（件数・最後の収集時刻など）
-- マルチキャスト ping (`ff02::1`) によるノード探索
-- インタフェース単位のフィルタリング対応
+This tool reads the Linux IPv6 neighbor cache (the IPv6 counterpart of the ARP
+table) at a fixed interval and serves the latest snapshot as JSON. It also pings
+the all-nodes address `ff02::1` so that quiet nodes show up in the cache.
+
+It is a single Python file, keeps everything in memory, and stores no history.
 
 ## Requirements
 
-- Linux 環境（`pyroute2` で netlink を利用）
-- Python 3.9+  
-- `ping` コマンドに `CAP_NET_RAW` 権限が必要
-  ```bash
-  sudo setcap cap_net_raw+ep $(which ping)
-  ```
+- Linux
+- Python 3.10+
+- A `ping` command that your user is allowed to run
 
-## Installation
+## Install
 
-```
-git clone https://github.com/<yourname>/ipv6-neigh-watcher.git
-cd ipv6-neigh-watcher
-
-python3 -m venv venv
-source venv/bin/activate
-
-pip install -r requirements.txt
+```bash
+git clone https://github.com/y-kzm/ipv6-neighbor-watcher.git
+cd ipv6-neighbor-watcher
+python3 -m venv .venv
+.venv/bin/pip install .
 ```
 
 ## Usage
 
-```
-python3 app.py \
-  --db ./neighbors.sqlite \
-  --interval 10 \
-  --ping-interval 30 \
-  --host 0.0.0.0 \
-  --port 8000 \
-  --if br0 \
-  --log-level INFO
+```bash
+.venv/bin/ipv6-neighbor-watcher --if eth0
 ```
 
-## API Examples
+| Option | Default | Description |
+|---|---|---|
+| `--if NAME` | all interfaces | Watch only this interface |
+| `--interval` | `10` | Seconds between cache reads (min 2) |
+| `--ping-interval` | `30` | Seconds between `ff02::1` pings (min 5) |
+| `--ping-cmd` | `ping` | Ping executable |
+| `--host` | `127.0.0.1` | Address to listen on |
+| `--port` | `8000` | Port to listen on |
+| `--log-level` | `info` | `debug`, `info`, `warning` or `error` |
 
+> [!WARNING]
+> The API has no authentication. With `--host 0.0.0.0` or `--host ::`, anyone who
+> can reach the port can list the IP and MAC addresses on your network.
+
+## API
+
+| Endpoint | Returns |
+|---|---|
+| `GET /neighbors` | All neighbors. Filter with `?ifname=eth0` and `?state=reachable` |
+| `GET /neighbors/{ip}` | Entries for one address, or 404 |
+| `GET /stats` | Counts, time of the last successful read, and the current read error, if any |
+
+Interactive docs are at `/docs`.
+
+```console
+$ curl http://localhost:8000/neighbors/fe80::1
+[
+  {
+    "ip": "fe80::1",
+    "lladdr": "02:00:00:00:00:01",
+    "ifindex": 2,
+    "ifname": "eth0",
+    "state": "REACHABLE",
+    "is_router": 1,
+    "updated_at": "2025-01-01T00:00:00+00:00"
+  }
+]
 ```
-# ネイバー一覧
-curl http://localhost:8000/neighbors
 
-# 特定ノード
-curl http://localhost:8000/neighbors/fe80::1
+`/neighbors/{ip}` returns a list because the same link-local address can exist on
+more than one interface.
 
-# 統計
-curl http://localhost:8000/stats
+The kernel cache also holds multicast and loopback entries, shown with state `NOARP`.
+Use `?state=` to narrow the list.
+
+If a read fails, the API keeps serving the previous snapshot and retries on the
+next cycle. Check `last_error` in `/stats` to detect this.
+
+## Run with systemd
+
+```bash
+sudo python3 -m venv /opt/ipv6-neighbor-watcher
+sudo /opt/ipv6-neighbor-watcher/bin/pip install .
+sudo cp ipv6-neighbor-watcher.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now ipv6-neighbor-watcher
 ```
+
+To pass options, run `sudo systemctl edit ipv6-neighbor-watcher` and override
+`ExecStart`:
+
+```ini
+[Service]
+ExecStart=
+ExecStart=/opt/ipv6-neighbor-watcher/bin/ipv6-neighbor-watcher --if eth0
+```
+
+## Development
+
+```bash
+.venv/bin/pip install -e '.[dev]'
+.venv/bin/ruff check .
+.venv/bin/ruff format --check .
+.venv/bin/pytest
+```
+
+## License
+
+[MIT](LICENSE)

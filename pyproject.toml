@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ipv6-neighbor-watcher"
+version = "1.0.0"
+description = "Watch the Linux IPv6 neighbor cache and expose it over a small REST API"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+keywords = ["ipv6", "ndp", "neighbor-discovery", "netlink"]
+classifiers = [
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Topic :: System :: Networking :: Monitoring",
+]
+dependencies = ["fastapi>=0.115", "pyroute2>=0.7", "uvicorn>=0.30"]
+
+[project.optional-dependencies]
+dev = ["httpx2", "pytest", "ruff"]
+
+[project.scripts]
+ipv6-neighbor-watcher = "ipv6_neighbor_watcher:main"
+
+[project.urls]
+Repository = "https://github.com/y-kzm/ipv6-neighbor-watcher"
+
+[tool.setuptools]
+py-modules = ["ipv6_neighbor_watcher"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+extend-select = ["I", "UP", "B"]
