@@ -98,6 +98,12 @@ ExecStart=
 ExecStart=/opt/ipv6-neighbor-watcher/bin/ipv6-neighbor-watcher --if eth0
 ```
 
+Then restart it:
+
+```bash
+sudo systemctl restart ipv6-neighbor-watcher
+```
+
 ## Development
 
 ```bash

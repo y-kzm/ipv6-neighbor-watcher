@@ -79,6 +79,12 @@ ExecStart=
 ExecStart=/opt/ipv6-neighbor-watcher/bin/ipv6-neighbor-watcher --if eth0
 ```
 
+その後、再起動して反映します。
+
+```bash
+sudo systemctl restart ipv6-neighbor-watcher
+```
+
 ## 開発
 
 ```bash
